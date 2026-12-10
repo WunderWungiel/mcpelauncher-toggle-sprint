@@ -1,0 +1,178 @@
+#include "check.h"
+#include "sprint_filter.h"
+
+using namespace ts;
+using KA = KeyAction;
+
+namespace {
+SprintFilter inGameFilter(std::vector<int> keys = {17}) {
+  SprintFilter f;
+  f.setSprintKeys(std::move(keys));
+  CHECK(!f.sync(true).has_value());  // enter game view
+  return f;
+}
+}  // namespace
+
+static void non_sprint_keys_always_pass() {
+  auto f = inGameFilter();
+  CHECK(f.onKey(87, KA::Press, true) == Verdict::Pass);
+  CHECK(f.onKey(87, KA::Release, true) == Verdict::Pass);
+  CHECK(!f.armed());
+}
+
+static void first_tap_arms_and_holds() {
+  auto f = inGameFilter();
+  CHECK(f.onKey(17, KA::Press, true) == Verdict::Pass);
+  CHECK(f.armed() && f.gameHeld());
+  CHECK(f.onKey(17, KA::Release, true) == Verdict::Swallow);
+  CHECK(f.gameHeld());
+}
+
+static void second_tap_disarms() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  CHECK(f.onKey(17, KA::Press, true) == Verdict::Swallow);
+  CHECK(!f.armed());
+  CHECK(f.onKey(17, KA::Release, true) == Verdict::Pass);
+  CHECK(!f.gameHeld());
+}
+
+static void repeat_swallowed_while_armed() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);
+  CHECK(f.onKey(17, KA::Repeat, true) == Verdict::Swallow);
+  f.onKey(17, KA::Release, true);
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  CHECK(!f.armed());
+  CHECK(f.onKey(17, KA::Repeat, true) == Verdict::Pass);
+}
+
+static void menu_keys_pass_through_untouched() {
+  SprintFilter f;
+  f.setSprintKeys({17});
+  CHECK(f.onKey(17, KA::Press, false) == Verdict::Pass);
+  CHECK(!f.armed());
+  CHECK(f.gameHeld());
+  CHECK(f.onKey(17, KA::Release, false) == Verdict::Pass);
+  CHECK(!f.armed());
+  CHECK(!f.gameHeld());
+}
+
+static void orphan_release_passes() {
+  SprintFilter f;
+  CHECK(f.onKey(17, KA::Release, true) == Verdict::Pass);
+  CHECK(!f.gameHeld());
+}
+
+static void two_bound_keys_either_toggles() {
+  auto f = inGameFilter({17, 16});
+  CHECK(f.onKey(16, KA::Press, true) == Verdict::Pass);
+  CHECK(f.armed() && f.heldKey() == 16);
+  CHECK(f.onKey(16, KA::Release, true) == Verdict::Swallow);
+  CHECK(f.onKey(17, KA::Press, true) == Verdict::Swallow);
+  CHECK(!f.armed());
+  CHECK(f.onKey(17, KA::Release, true) == Verdict::Swallow);
+  auto s = f.sync(true);
+  CHECK(s.has_value() && *s == false);
+  f.onInjected(false);
+  CHECK(!f.gameHeld());
+  CHECK(!f.sync(true).has_value());
+}
+
+static void rebind_while_armed_keeps_armed_on_new_key() {
+  auto f = inGameFilter({17});
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  f.setSprintKeys({16});
+  CHECK(f.onKey(17, KA::Press, true) == Verdict::Pass);
+  CHECK(f.armed());
+  CHECK(f.onKey(16, KA::Press, true) == Verdict::Swallow);
+  CHECK(!f.armed());
+  auto s = f.sync(true);
+  CHECK(s.has_value() && *s == false);
+}
+
+static void steady_state_sync_is_noop() {
+  SprintFilter f;
+  f.setSprintKeys({17});
+  CHECK(!f.sync(true).has_value());
+  f.onKey(17, KA::Press, true);
+  CHECK(!f.sync(true).has_value());
+  f.onKey(17, KA::Release, true);
+  CHECK(!f.sync(true).has_value());
+}
+
+static void focus_lost_releases_held_key() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  auto s = f.sync(false);
+  CHECK(s.has_value() && *s == false);
+  f.onInjected(false);
+  CHECK(!f.gameHeld());
+  CHECK(f.armed());
+  CHECK(!f.sync(false).has_value());
+}
+
+static void focus_regained_represses_when_armed() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  f.sync(false);
+  f.onInjected(false);
+  auto s = f.sync(true);
+  CHECK(s.has_value() && *s == true);
+  f.onInjected(true);
+  CHECK(f.gameHeld());
+  CHECK(f.heldKey() == 17);
+  CHECK(!f.sync(true).has_value());
+}
+
+static void focus_change_without_toggle_is_noop() {
+  auto f = inGameFilter();
+  CHECK(!f.sync(false).has_value());
+  CHECK(!f.sync(true).has_value());
+}
+
+static void focus_change_clears_pending_swallow() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);  // first tap: release now pending swallow
+  f.sync(false);
+  f.onInjected(false);
+  CHECK(f.onKey(17, KA::Release, false) == Verdict::Pass);
+  // The stale swallow must not leak back into the game view either.
+  f.sync(true);
+  f.onInjected(true);
+  CHECK(f.onKey(17, KA::Release, true) == Verdict::Pass);
+}
+
+static void uninjected_request_is_repeated() {
+  auto f = inGameFilter();
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  auto a = f.sync(false);
+  CHECK(a.has_value() && *a == false);
+  auto b = f.sync(false);
+  CHECK(b.has_value() && *b == false);
+}
+
+int main() {
+  non_sprint_keys_always_pass();
+  first_tap_arms_and_holds();
+  second_tap_disarms();
+  repeat_swallowed_while_armed();
+  menu_keys_pass_through_untouched();
+  orphan_release_passes();
+  two_bound_keys_either_toggles();
+  rebind_while_armed_keeps_armed_on_new_key();
+  steady_state_sync_is_noop();
+  focus_lost_releases_held_key();
+  focus_regained_represses_when_armed();
+  focus_change_without_toggle_is_noop();
+  focus_change_clears_pending_swallow();
+  uninjected_request_is_repeated();
+  std::puts("sprint_filter: all passed");
+  return 0;
+}
