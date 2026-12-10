@@ -36,7 +36,7 @@ The result is `build-x86_64/libtogglesprint.so`. Keep `-DANDROID_STL=c++_shared`
 
 ## Known limits
 
-- In some game versions the mod can't pause sprinting when a menu opens. If that happens, typing in chat, signs or anvils may trigger Ctrl shortcuts while the toggle is on. Turn sprint off before typing.
+- If the mod can't send key presses to your game version (the log shows `backend=None` or `layout check: MISMATCH`), it can't pause sprinting when a menu opens. Typing in chat, signs or anvils may then trigger Ctrl shortcuts while the toggle is on, and after closing a menu you need to tap Sprint twice. Turn sprint off before typing.
 - Only keyboard keys work. Mouse and controller bindings for Sprint are ignored, and Left Ctrl is used instead.
 
 ## Troubleshooting
@@ -48,6 +48,7 @@ mcpelauncher-client ... 2>&1 | grep ToggleSprint
 ```
 
 - `init: sprint keys = 17`: the mod is working and using that key.
+- `backend=GameActivity` or `backend=DirectKeyboard`: the mod can pause and resume sprinting around menus.
 - `no sprint binding in <path>; using default key 17`: it couldn't find your binding. Check that the mod is in the `mods` folder of the install you're running.
 - `mod disabled`: your launcher doesn't support the mod.
 

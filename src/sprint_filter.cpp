@@ -80,11 +80,12 @@ Verdict SprintFilter::onKey(int key, KeyAction action, bool inGame) {
   return Verdict::Pass;
 }
 
-std::optional<bool> SprintFilter::sync(bool inGame) {
+std::optional<bool> SprintFilter::sync(bool inGame, long long nowMs) {
   if (inGame != lastInGame_) {
     swallowNextRelease_ = false;
     passNextRelease_ = false;
     lastInGame_ = inGame;
+    if (inGame) inGameSinceMs_ = nowMs;
   }
   if (staleHold_ && gameHeld_) return false;
   // The game is mid press/release pair for a physical key, or holds a key the
@@ -92,6 +93,7 @@ std::optional<bool> SprintFilter::sync(bool inGame) {
   if (passNextRelease_ || physical_) return std::nullopt;
   const bool want = inGame && armed_;
   if (want == gameHeld_) return std::nullopt;
+  if (want && nowMs - inGameSinceMs_ < resumeDelayMs_) return std::nullopt;
   return want;
 }
 

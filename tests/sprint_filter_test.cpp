@@ -130,6 +130,47 @@ static void focus_regained_represses_when_armed() {
   CHECK(!f.sync(true).has_value());
 }
 
+// A re-press waits until the game view has been active for the resume delay.
+static void repress_waits_for_resume_delay() {
+  auto f = inGameFilter();
+  f.setResumeDelayMs(150);
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  f.sync(false, 1000);
+  f.onInjected(false);
+  CHECK(!f.sync(true, 2000).has_value());  // just back in the game view
+  CHECK(!f.sync(true, 2149).has_value());
+  auto s = f.sync(true, 2150);
+  CHECK(s.has_value() && *s == true);
+  f.onInjected(true);
+  CHECK(!f.sync(true, 2200).has_value());
+}
+
+static void release_on_menu_open_is_not_delayed() {
+  auto f = inGameFilter();
+  f.setResumeDelayMs(150);
+  f.sync(true, 0);
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  auto s = f.sync(false, 10);
+  CHECK(s.has_value() && *s == false);
+}
+
+static void menu_flicker_restarts_resume_delay() {
+  auto f = inGameFilter();
+  f.setResumeDelayMs(150);
+  f.onKey(17, KA::Press, true);
+  f.onKey(17, KA::Release, true);
+  f.sync(false, 0);
+  f.onInjected(false);
+  f.sync(true, 100);
+  f.sync(false, 200);  // reopened before the delay ran out
+  f.sync(true, 300);
+  CHECK(!f.sync(true, 400).has_value());
+  auto s = f.sync(true, 450);
+  CHECK(s.has_value() && *s == true);
+}
+
 static void focus_change_without_toggle_is_noop() {
   auto f = inGameFilter();
   CHECK(!f.sync(false).has_value());
@@ -266,6 +307,9 @@ int main() {
   steady_state_sync_is_noop();
   focus_lost_releases_held_key();
   focus_regained_represses_when_armed();
+  repress_waits_for_resume_delay();
+  release_on_menu_open_is_not_delayed();
+  menu_flicker_restarts_resume_delay();
   focus_change_without_toggle_is_noop();
   focus_change_clears_pending_swallow();
   uninjected_request_is_repeated();

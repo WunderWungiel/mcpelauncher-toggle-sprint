@@ -26,6 +26,9 @@ std::chrono::steady_clock::time_point g_lastFail{};
 bool g_failLogged = false;
 
 constexpr unsigned kReloadEveryFrames = 60;
+// Margin between the mouse locking again (a screen closed) and re-pressing the
+// sprint key, so the press reaches gameplay rather than the closing screen.
+constexpr long long kResumeDelayMs = 150;
 
 std::string keysToString(const std::vector<int>& keys) {
   std::string s;
@@ -66,9 +69,13 @@ bool onKey(void*, int key, int action) {
 // key must change (menu opened/closed), and inject it. Render thread.
 void syncInjection() {
   std::lock_guard<std::mutex> lock(g_mutex);
-  std::optional<bool> want = g_filter.sync(ts::api::isMouseLocked(g_window));
-  if (!want || ts::inject::backend() == ts::inject::Backend::None) return;
   auto now = std::chrono::steady_clock::now();
+  long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now.time_since_epoch())
+                        .count();
+  std::optional<bool> want =
+      g_filter.sync(ts::api::isMouseLocked(g_window), nowMs);
+  if (!want || ts::inject::backend() == ts::inject::Backend::None) return;
   if (g_lastFail != std::chrono::steady_clock::time_point{} &&
       now - g_lastFail < std::chrono::seconds(1))
     return;
@@ -114,6 +121,7 @@ __attribute__((visibility("default"))) void mod_init() {
   g_optionsPath = ts::optionsPathFromModDir(ts::api::modDirectory());
   g_mtime = ts::fileMtime(g_optionsPath);
   setKeys(loadKeys("init"));
+  g_filter.setResumeDelayMs(kResumeDelayMs);
   ts::inject::install();
   ts::api::log("backend=%s", ts::inject::backendName(ts::inject::backend()));
   ts::api::addWindowCreationCallback(nullptr, onWindow);
