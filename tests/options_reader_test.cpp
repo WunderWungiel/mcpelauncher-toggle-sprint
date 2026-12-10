@@ -1,6 +1,13 @@
 #include "check.h"
 #include "options_reader.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <string>
+
 using namespace ts;
 using V = std::vector<int>;
 
@@ -25,7 +32,25 @@ static void options_path_from_mod_dir() {
   CHECK(optionsPathFromModDir("/a/mcpelauncher/mods") == "/a/mcpelauncher/games/com.mojang/minecraftpe/options.txt");
 }
 
+// Review #4: two writes within the same second must still look different.
+static void mtime_sees_subsecond_changes() {
+  char tmpl[] = "/tmp/ts_mtime_XXXXXX";
+  int fd = mkstemp(tmpl);
+  CHECK(fd >= 0);
+  close(fd);
+  const std::string path = tmpl;
+  struct timespec a[2] = {{1000, 100}, {1000, 100}};
+  CHECK(utimensat(AT_FDCWD, tmpl, a, 0) == 0);
+  long long first = fileMtime(path);
+  struct timespec b[2] = {{1000, 200}, {1000, 200}};
+  CHECK(utimensat(AT_FDCWD, tmpl, b, 0) == 0);
+  long long second = fileMtime(path);
+  unlink(tmpl);
+  CHECK(first != -1 && first != second);
+}
+
 int main() {
+  mtime_sees_subsecond_changes();
   parses_default_ctrl();
   parses_rebound_key();
   parses_multiple_values();

@@ -3,12 +3,10 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <cstdarg>
-#include <cstdio>
 
 extern "C" void mod_init();
 
 namespace ts::api {
-std::string modDirectory();
 namespace {
 void* g_gw = nullptr;
 // Symbol names below follow libmcpelauncher_gamewindow's C API; each is
@@ -29,18 +27,8 @@ template <class F> bool resolve(F& fn, const char* name) {
 void log(const char* fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  va_list ap2;
-  va_copy(ap2, ap);
   __android_log_vprint(ANDROID_LOG_INFO, "ToggleSprint", fmt, ap);
   va_end(ap);
-  // PROBE: also append to <modDir>/../togglesprint-probe.log (removed after Task 1).
-  static std::string path = modDirectory() + "/../togglesprint-probe.log";
-  if (FILE* f = std::fopen(path.c_str(), "a")) {
-    std::vfprintf(f, fmt, ap2);
-    std::fputc('\n', f);
-    std::fclose(f);
-  }
-  va_end(ap2);
 }
 
 bool init() {

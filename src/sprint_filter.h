@@ -31,5 +31,7 @@ class SprintFilter {
   bool lastInGame_ = false;
   bool swallowNextRelease_ = false;  // physical release the game must not see
   bool passNextRelease_ = false;     // physical release that ends the game's hold
+  bool physical_ = false;   // the game's hold is a key the user holds, not the toggle's
+  bool staleHold_ = false;  // the toggle's hold is on a key that is no longer bound
 };
 }  // namespace ts

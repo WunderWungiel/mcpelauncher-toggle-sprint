@@ -10,5 +10,5 @@ namespace ts {
 std::vector<int> parseSprintKeys(std::string_view optionsText);  // keyboard codes 1..511 only
 std::vector<int> readSprintKeys(const std::string& path);        // empty if unreadable
 std::string optionsPathFromModDir(const std::string& modDir);    // <modDir>/../games/com.mojang/minecraftpe/options.txt
-long long fileMtime(const std::string& path);                    // -1 if missing
+long long fileMtime(const std::string& path);                    // ns since epoch; -1 if missing
 }  // namespace ts
