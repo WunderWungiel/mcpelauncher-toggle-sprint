@@ -2,10 +2,13 @@
 // swallows events the game must not see. The swap-buffers tick reloads the
 // binding from options.txt when the file changes (file I/O never happens in
 // the keyboard callback).
+#include <chrono>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "key_injector.h"
 #include "keys.h"
 #include "launcher_api.h"
 #include "options_reader.h"
@@ -18,6 +21,9 @@ ts::api::GameWindowHandle* g_window = nullptr;
 std::string g_optionsPath;
 long long g_mtime = -1;
 unsigned g_frame = 0;
+std::vector<int> g_keys;  // bound sprint keys (never empty); guarded by g_mutex
+std::chrono::steady_clock::time_point g_lastFail{};
+bool g_failLogged = false;
 
 constexpr unsigned kReloadEveryFrames = 60;
 
@@ -42,6 +48,13 @@ std::vector<int> loadKeys(const char* why) {
   return keys;
 }
 
+// Caller holds g_mutex (or is single-threaded in mod_init).
+void setKeys(std::vector<int> keys) {
+  if (keys.empty()) keys.push_back(ts::kDefaultSprintKey);
+  g_keys = keys;
+  g_filter.setSprintKeys(std::move(keys));
+}
+
 bool onKey(void*, int key, int action) {
   bool inGame = ts::api::isMouseLocked(g_window);
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -49,14 +62,38 @@ bool onKey(void*, int key, int action) {
          ts::Verdict::Swallow;
 }
 
+// Every frame: let the filter tell us whether the game's view of the sprint
+// key must change (menu opened/closed), and inject it. Render thread.
+void syncInjection() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  std::optional<bool> want = g_filter.sync(ts::api::isMouseLocked(g_window));
+  if (!want || ts::inject::backend() == ts::inject::Backend::None) return;
+  auto now = std::chrono::steady_clock::now();
+  if (g_lastFail != std::chrono::steady_clock::time_point{} &&
+      now - g_lastFail < std::chrono::seconds(1))
+    return;
+  int key = *want ? g_keys.front() : g_filter.heldKey();
+  if (ts::inject::send(key, *want)) {
+    g_filter.onInjected(*want);
+    g_lastFail = {};
+  } else {
+    g_lastFail = now;
+    if (!g_failLogged) {
+      g_failLogged = true;
+      ts::api::log("warning: key injection failed for key %d", key);
+    }
+  }
+}
+
 void onSwap(void*, void*, void*) {
+  syncInjection();
   if (++g_frame % kReloadEveryFrames != 0) return;
   long long mtime = ts::fileMtime(g_optionsPath);
   if (mtime == g_mtime) return;
   g_mtime = mtime;
   std::vector<int> keys = loadKeys("options.txt changed");
   std::lock_guard<std::mutex> lock(g_mutex);
-  g_filter.setSprintKeys(std::move(keys));
+  setKeys(std::move(keys));
 }
 
 void onWindow(void*) {
@@ -76,7 +113,9 @@ __attribute__((visibility("default"))) void mod_init() {
   }
   g_optionsPath = ts::optionsPathFromModDir(ts::api::modDirectory());
   g_mtime = ts::fileMtime(g_optionsPath);
-  g_filter.setSprintKeys(loadKeys("init"));
+  setKeys(loadKeys("init"));
+  ts::inject::install();
+  ts::api::log("backend=%s", ts::inject::backendName(ts::inject::backend()));
   ts::api::addWindowCreationCallback(nullptr, onWindow);
 }
 }
